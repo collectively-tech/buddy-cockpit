@@ -1397,7 +1397,7 @@ if (S.cockpit) {
     const m = await S.metaPath(P.register).catch(() => null); st.registerUrl = m ? m.webUrl : null;
   }
   // Veraltete Fenster (App im Dock, alter Tab) holen sich die neue Version selbst
-  const BUILD = 'c8e5fe8fc1';
+  const BUILD = '1f78bdac8b';
   function buildSince() {   // Zeitpunkt, ab dem dieses Cockpit die aktuelle Version zeigt (Chris 02.11.)
     let o = null; try { o = JSON.parse(localStorage.getItem('cockpit-build-since') || 'null'); } catch (e) { o = null; }
     if (!o || o.build !== BUILD) { o = { build: BUILD, at: new Date().toISOString() }; try { localStorage.setItem('cockpit-build-since', JSON.stringify(o)); } catch (e) { /* ohne Speicher */ } }
@@ -1747,7 +1747,9 @@ body.lx-heute #kpis{display:none}
 .lx-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;min-width:220px;max-width:min(440px,80vw);display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:8px;background:var(--card);border:1px solid var(--line2);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);font-size:13px;color:var(--ink)}
 .lx-menu .chip,.lx-menu button{margin:0;text-align:left;display:block}
 .lx-menu .lacts{display:flex;flex-direction:column;gap:6px}
-.lx .tchips:empty{display:none}
+.lx .tchips:empty,.lx .tdslot:empty,.lx .tdslot:not(:has(textarea,button,a,input,b,span,p)){display:none}
+.lx-desc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.lx-pri{max-width:180px;overflow:hidden;text-overflow:ellipsis}
 .lx .lx-hid{display:none!important}
 .lx .lagefold{margin-top:12px}
 @media (max-width:640px){.lx-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.lx-act{float:none;justify-content:flex-start;margin:6px 0 0}}
@@ -1780,10 +1782,13 @@ body.lx-heute #kpis{display:none}
       let cands = [...li.querySelectorAll('.lacts, .tchips, a.chip, button.chip, button[data-mdone]')]; cands = cands.filter(x => !cands.some(y => y !== x && y.contains(x)));
       const pri = li.querySelector('[data-oddone]') || li.querySelector('a.chip.mail') || li.querySelector('[data-ptdone]') || li.querySelector('[data-wnudge], [data-wfollow]') || li.querySelector('a.chip[href], a.chip[data-open]') || null;
       const act = document.createElement('span'); act.className = 'lx-act';
-      if (pri) { const p = pri.cloneNode(true); p.classList.add('lx-pri'); p.classList.remove('chip'); if (p.id) p.removeAttribute('id'); if (p.dataset.oddone) p.textContent = 'Erledigt'; else if (p.classList.contains('mail')) p.textContent = 'Mail ↗'; act.appendChild(p); }
+      if (pri) { const p = pri.cloneNode(true); p.classList.add('lx-pri'); p.classList.remove('chip'); if (p.id) p.removeAttribute('id'); if (p.dataset.oddone) p.textContent = 'Erledigt'; else if (p.classList.contains('mail')) p.textContent = 'Mail ↗'; else if (/chat/i.test(p.textContent) || p.dataset.newchat !== undefined || p.classList.contains('chat')) p.textContent = 'Chat ↗'; else if (p.textContent.length > 22) p.textContent = p.textContent.slice(0, 20).trim() + '…'; act.appendChild(p); }
       const rest = cands.filter(x => x.isConnected && (x.textContent.trim() || x.children.length));
       if (rest.length) { const det = document.createElement('details'); det.className = 'lx-more'; det.innerHTML = '<summary aria-label="Weitere Aktionen" title="Weitere Aktionen">⋯</summary><div class="lx-menu"></div>'; const mn = det.querySelector('.lx-menu'); rest.forEach(x => mn.appendChild(x)); act.appendChild(det); }
       if (act.childNodes.length) li.insertBefore(act, li.firstChild);
+      // Beschreibung auf zwei Zeilen kuerzen (ganzer Text im Tooltip und beim Öffnen)
+      if (!li.querySelector(':scope > .lx-desc')) { const nodes = []; let st0 = false; for (const n of [...li.childNodes]) { if (n.nodeType === 1 && n.matches('.lx-act, .lx-sr, b, strong, .lx-meta, .donechip')) { if (n.matches('b, strong, .lx-meta')) st0 = true; continue; } if (n.nodeType === 1 && n.matches('div, details, .tchips, .lacts, ol, ul')) break; if (st0 || n.nodeType === 3) nodes.push(n); }
+        const txt = nodes.map(n => n.textContent).join('').trim(); if (txt) { const sp = document.createElement('span'); sp.className = 'lx-desc'; sp.title = txt; nodes[0].before(sp); nodes.forEach(n => sp.appendChild(n)); } }
     };
     if (ol) {
       ol.classList.add('lx-ol');
@@ -1818,6 +1823,8 @@ body.lx-heute #kpis{display:none}
     if (holds.length) { const det = document.createElement('details'); det.className = 'lagefold'; det.id = 'lxHold'; if (lsGet('cockpit-hold-open')) det.open = true;
       det.innerHTML = '<summary>⏸ ' + holds.length + ' pausiert · keine Fristen, kein Nachfassen</summary><ol class="lx-ol">' + holds.map(x => { const kid = 'k' + x.i; keys.set(kid, C.keyOf(model, x.i)); return '<li data-lx="zeit" data-topen="' + kid + '" title="Klicken: Task öffnen"><b>' + esc(x.l.title.slice(0, 140)) + '</b></li>'; }).join('') + '</ol>';
       root.appendChild(det); }
+    // Lage zuoberst: Jobs- und Vorschlagskarten darunter (Chris 09.12.: Kopf zuerst)
+    { const cols = card.closest('.cols'), hb = document.getElementById('hbody'); if (cols && hb && hb.firstElementChild !== cols) { const lead = [...hb.children].filter(x => x !== cols && hb.children[[...hb.children].indexOf(x)] && [...hb.children].indexOf(x) < [...hb.children].indexOf(cols)); hb.prepend(cols); lead.forEach(x => cols.after(x)); } }
     // Zähler
     const tl = card.querySelector('.lx-tiles'); if (tl) tl.remove();
     const tile = (k, n, l, cls) => '<button class="lx-tile' + (cls ? ' ' + cls : '') + '" data-lxgo="' + k + '"><b>' + n + '</b><span>' + l + '</span></button>';
@@ -1964,7 +1971,7 @@ body.lx-heute #kpis{display:none}
   document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-showdone]'); if (!b) return; e.preventDefault(); showDone = !showDone; paintHeute(); });
   // ---- Neue Mail (Chris 20.10.): Entwurf an beliebige Empfänger, aus Mails-Reiter, Lage-Punkt, „Wartet auf“ und Task ----
   function ownText(li) {   // nur der Text des Punkts, ohne Chips, Mails, „erledigt“-Marke
-    let t = ''; for (const n of li.childNodes) { if (n.nodeType === 1 && n.matches('.donechip')) continue; if (n.nodeType === 1 && n.matches('.lacts, .tchips, .chip, .cs, div, details')) break; t += n.textContent; } return t.trim();
+    let t = ''; for (const n of li.childNodes) { if (n.nodeType === 1 && n.matches('.donechip, .lx-act, .lx-meta, .lx-sr')) continue; if (n.nodeType === 1 && n.matches('.lacts, .tchips, .chip, .cs, div, details')) break; t += n.textContent; } return t.trim();
   }
   function addNewMailChips() {
     if (!S.createNewDraft) return;
