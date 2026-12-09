@@ -1402,7 +1402,7 @@ if (S.cockpit) {
     const m = await S.metaPath(P.register).catch(() => null); st.registerUrl = m ? m.webUrl : null;
   }
   // Veraltete Fenster (App im Dock, alter Tab) holen sich die neue Version selbst
-  const BUILD = 'f4a9c79e52';
+  const BUILD = 'b839969853';
   function buildSince() {   // Zeitpunkt, ab dem dieses Cockpit die aktuelle Version zeigt (Chris 02.11.)
     let o = null; try { o = JSON.parse(localStorage.getItem('cockpit-build-since') || 'null'); } catch (e) { o = null; }
     if (!o || o.build !== BUILD) { o = { build: BUILD, at: new Date().toISOString() }; try { localStorage.setItem('cockpit-build-since', JSON.stringify(o)); } catch (e) { /* ohne Speicher */ } }
@@ -1639,7 +1639,8 @@ if (S.cockpit) {
     c += '</section>';
     // Fällige Tasks
     const in7 = new Date(); in7.setDate(in7.getDate() + 7); const lim = in7.toLocaleDateString('sv-SE');
-    const due = model ? C.view(model).flatMap(p => p.visible.map(x => Object.assign({ panel: p.name, color: p.color }, x))).filter(x => x.line.status !== 'done' && /^\d{4}-\d{2}-\d{2}/.test(field(x.line, 'due')) && field(x.line, 'due') > tdyS() && field(x.line, 'due') <= lim).sort((a, b) => field(a.line, 'due') < field(b.line, 'due') ? -1 : 1) : [];
+    const inLage = lageTaskIdx();
+    const due = model ? C.view(model).flatMap(p => p.visible.map(x => Object.assign({ panel: p.name, color: p.color }, x))).filter(x => x.line.status !== 'done' && /^\d{4}-\d{2}-\d{2}/.test(field(x.line, 'due')) && field(x.line, 'due') > tdyS() && field(x.line, 'due') <= lim && !inLage.has(x.idx)).sort((a, b) => field(a.line, 'due') < field(b.line, 'due') ? -1 : 1) : [];
     const tdy = new Date().toLocaleDateString('sv-SE'), over = due.filter(x => field(x.line, 'due') < tdy).length;
     let d = '<details class="card fold" id="secWeek"' + (lsGet('cockpit-week-open') ? ' open' : '') + '><summary class="ch"><h2>📅 ' + due.length + ' in den nächsten 7 Tagen fällig</h2><span class="cs">Heute Fälliges steht oben unter „Braucht dich“</span></summary>';
     d += due.length ? due.map(x => { const id = 'k' + x.idx; keys.set(id, C.keyOf(model, x.idx)); const dd = field(x.line, 'due');
@@ -2013,6 +2014,11 @@ body.lx-heute #kpis{display:none}
     paintHeute(); paintMails(); }, true);
   // „Wartet auf“: passenden Board-Task finden und Status direkt setzen (Chris 29.10.: On-Hold / Wartet / Aktiv)
   const normT = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  function lagePointText(title) { const nt = normT(title); if (!nt) return ''; return (((st.useGh ? st.lageGh : st.brief) || '').split('\n').find(l => { const m = /\*\*(.+?)\*\*/.exec(l); return m && normT(m[1]) === nt; }) || ''); }
+  function lageTaskIdx() {   // Board-Tasks, die als Punkt unter „Braucht dich“ stehen (nicht weggeklickt): nicht nochmals in „nächste 7 Tage“ (Chris 09.12.)
+    const out = new Set(); if (!model) return out; const sec = ((st.useGh ? st.lageGh : st.brief) || '').split(/\n## /).find(x => /^Braucht dich/.test(x)) || '';
+    for (const m of sec.matchAll(/^\d+\.\s+\*\*(.+?)\*\*/gm)) { const title = m[1].replace(/[.:]\s*$/, '').trim(); const dd = st.dec['lage:' + title.toLowerCase().replace(/\s+/g, ' ')]; if (dd && (dd.status === 'done' || dd.status === 'wrong')) continue; const t = taskForPoint(title); if (t) out.add(t.i); }
+    return out; }
   function taskForPoint(title) {
     if (!model || !title) return null; const nt = normT(title); if (nt.length < 4) return null;
     const hits = model.lines.map((l, i) => ({ l, i })).filter(x => x.l && x.l.title && x.l.status && x.l.status !== 'done').filter(x => { const tt = normT(x.l.title), k = normT(x.l.title.split(/[:(]/)[0]); return tt.startsWith(nt.slice(0, 24)) || (k.length >= 4 && nt.startsWith(k)); });
@@ -2021,8 +2027,9 @@ body.lx-heute #kpis{display:none}
     const GEN = new Set('bhc chris roger und der die das mit von fuer for the and task frist bis seit wartet auf abwarten'.split(' '));
     const tk = t => new Set(normT(t).split(' ').filter(w => w.length >= 3 && !GEN.has(w)));
     const pt = tk(title); if (pt.size < 2) return null;
-    const sc = model.lines.map((l, i) => ({ l, i })).filter(x => x.l && x.l.title && x.l.status && x.l.status !== 'done').map(x => { const tt = tk(x.l.title + ' ' + field(x.l, 'tags') + ' ' + field(x.l, 'wait_on')); let n = 0; pt.forEach(w => { if (tt.has(w)) n++; }); return { x, n }; }).sort((a, b) => b.n - a.n);
-    return sc.length && sc[0].n >= 2 && (!sc[1] || sc[1].n < sc[0].n) ? sc[0].x : null;
+    const ptxt = lagePointText(title);   // Board-Frist im Punkttext entscheidet bei gleich vielen Begriffen (Chris 09.12., Whale/Legacy: „November“ zog den falschen Task)
+    const sc = model.lines.map((l, i) => ({ l, i })).filter(x => x.l && x.l.title && x.l.status && x.l.status !== 'done').map(x => { const tt = tk(x.l.title + ' ' + field(x.l, 'tags') + ' ' + field(x.l, 'wait_on')); let n = 0; pt.forEach(w => { if (tt.has(w)) n++; }); const dd = field(x.l, 'due'); const fb = /^\d{4}-\d{2}-\d{2}/.test(dd) && ptxt.includes(dd.slice(8, 10) + '.' + dd.slice(5, 7) + '.') ? 1 : 0; return { x, n, s: n + (n >= 2 ? fb * 2 : 0) };   /* belegte Board-Frist wiegt zwei Begriffe */ }).sort((a, b) => b.s - a.s);
+    return sc.length && sc[0].n >= 2 && (!sc[1] || sc[1].s < sc[0].s) ? sc[0].x : null;
   }
   const ST_LBL = { active: 'Aktiv', wait: 'Wartet', hold: 'On-Hold', done: 'Task erledigt' };
   function taskMailId(u) { const m = /[?&]ItemID=([^&]+)/i.exec(u || ''); if (!m) return ''; let id = m[1]; try { id = decodeURIComponent(id); } catch (e) { return ''; } return id.replace(/\//g, '-').replace(/\+/g, '_'); }   // OWA-Link → Graph-ID
@@ -2870,9 +2877,9 @@ body.lx-heute #kpis{display:none}
     st.termSel = false;
     if ($('kpis') && $('kpis').innerHTML) kpis();
   }
-  $('tabs').innerHTML = TABS.map(([k, l]) => '<button data-tab="' + k + '">' + l + '</button>').join('') + '<span class="tsp"></span><span class="bver" title="Cockpit-Version (Build) und seit wann sie läuft. Neue Version lädt automatisch oder mit ↻.">v ' + BUILD + ' · seit ' + buildSince() + '</span><button id="btnRefresh" class="rf" title="Alles neu laden, holt auch eine neue Cockpit-Version">↻</button>';
+  $('tabs').innerHTML = TABS.map(([k, l]) => '<button data-tab="' + k + '">' + l + '</button>').join('') + '<span class="tsp"></span><span class="bver" title="Cockpit-Version (Build) und seit wann sie läuft. Neue Version lädt automatisch oder mit ↻.">v ' + BUILD + ' · seit ' + buildSince() + '</span><button id="btnRefresh" class="rf" title="Aktualisieren: Buddy holt eine neue Lage (2 bis 4 Min.), dazu alles neu laden und neue Cockpit-Version">↻</button>';
   $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { if (b.dataset.tab === 'mails') { st.focus = null; st.waitCol = false; } go(b.dataset.tab); if (b.dataset.tab === 'mails') paintMails(); } });
-  $('btnRefresh').onclick = () => { setStatus('Lade …', 'warn'); loadAll().then(() => setStatus('Aktualisiert ' + new Date().toLocaleTimeString('de-CH'), 'ok')); busy = busy.then(reload).catch(() => {}); };
+  $('btnRefresh').onclick = () => { setStatus('Lade …', 'warn'); loadAll().then(() => setStatus('Aktualisiert ' + new Date().toLocaleTimeString('de-CH'), 'ok')); busy = busy.then(reload).catch(() => {}); if (ghTok() && !pending()) startRun(false); };   // oben rechts startet auch Buddys Lauf (Chris 09.12.: „den Aktualisieren-Knopf finde ich nicht“)
   $('kpis').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return;
     if (b.dataset.go === 'needs') {   // Braucht dich: Filter aufheben, zu Mails, Gruppe „Braucht dich“ offen und im Blick
       lsSet('cockpit-open', JSON.stringify({ needs: true, neu: false, waiting: false, info: false, done: false, old: false }));   // nur „Braucht dich“ offen, alle anderen zu
