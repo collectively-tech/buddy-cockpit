@@ -1402,7 +1402,7 @@ if (S.cockpit) {
     const m = await S.metaPath(P.register).catch(() => null); st.registerUrl = m ? m.webUrl : null;
   }
   // Veraltete Fenster (App im Dock, alter Tab) holen sich die neue Version selbst
-  const BUILD = '7474173825';
+  const BUILD = 'f4a9c79e52';
   function buildSince() {   // Zeitpunkt, ab dem dieses Cockpit die aktuelle Version zeigt (Chris 02.11.)
     let o = null; try { o = JSON.parse(localStorage.getItem('cockpit-build-since') || 'null'); } catch (e) { o = null; }
     if (!o || o.build !== BUILD) { o = { build: BUILD, at: new Date().toISOString() }; try { localStorage.setItem('cockpit-build-since', JSON.stringify(o)); } catch (e) { /* ohne Speicher */ } }
@@ -1462,6 +1462,7 @@ if (S.cockpit) {
     return (mobile ? 'https://claude.ai/' : 'claude://claude.ai/') + path;
   }
   const sessId = n => st.themen && st.themen.sessionIds ? st.themen.sessionIds[n] : null;
+  const sessPath = sid => (String(sid).startsWith('cse_') ? 'cowork/' : 'chat/') + sid;   // Chat-Links ohne cse-ID (Chris 09.12.2026)
   function pointPrompt(text, ms) {   // Lage-Punkt mit allen zugehörigen Mails als Auftrag an Buddy
     const t = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 900);
     return 'Buddy, Punkt aus der Lage im Cockpit (Stand ' + (st.triageDate ? whenOf(st.triageDate) : 'heute') + '): ' + t
@@ -1509,7 +1510,7 @@ if (S.cockpit) {
       + (th.chat ? '<a class="chip chat" href="' + esc(claudeLink('chat/' + th.chat)) + '">Chat öffnen ↗</a>' : '')
       + (() => {   // nur Chats zeigen, die zum Punkt passen; übrige Chats des Themas eingeklappt (Chris 02.11.: Toni-Migration zeigte Dynadot/Devin)
           const one = n => { const sid = sessId(n);
-            return sid ? chatChip(th.id, n, claudeLink('cowork/' + sid), 'Bestehende Sitzung im Projekt Buddy öffnen')
+            return sid ? chatChip(th.id, n, claudeLink(sessPath(sid)), 'Bestehende Sitzung im Projekt Buddy öffnen')
               : (proj ? chatChip(th.id, n, claudeLink('project/' + proj), 'Im Projekt Buddy oben in der Liste') : ''); };
           const all = th.sessions || []; if (!all.length) return '';   // auch ein einzelner Chat nur, wenn er passt (Chris 02.11.: NetJets zeigte „Vinod Khosla“)
           const wd = t => normT(t).split(' ').filter(w => w.length >= 4);
@@ -2482,7 +2483,7 @@ body.lx-heute #kpis{display:none}
     $('pbody').innerHTML = pfHtml() + '<div style="margin-top:14px">' + h + '</section></div>';
   }
   function paintLinks() {
-    const chipOf = (t, n) => { const sid = sessId(n); return sid ? chatChip(t.id, n, claudeLink('cowork/' + sid), 'Bestehende Sitzung öffnen') : chatChip(t.id, n, claudeLink('project/' + st.themen.buddyProject), 'Kein Direktlink bekannt: öffnet das Projekt Buddy, Sitzung dort in der Liste'); };
+    const chipOf = (t, n) => { const sid = sessId(n); return sid ? chatChip(t.id, n, claudeLink(sessPath(sid)), 'Bestehende Sitzung öffnen') : chatChip(t.id, n, claudeLink('project/' + st.themen.buddyProject), 'Kein Direktlink bekannt: öffnet das Projekt Buddy, Sitzung dort in der Liste'); };
     const th = st.themen ? (st.themen.themes || []).map(t => { const ss = (t.sessions || []).slice().reverse();   // neueste zuerst; Layout-Fix 09.11.: Titel oben, Chips darunter umbrechend
       return '<div class="prow theme" data-ftext="' + esc((t.title + ' ' + (t.folder || '') + ' ' + (t.kw || []).join(' ') + ' ' + ss.join(' ')).toLowerCase()) + '"><span class="pt"><b>' + esc(t.title) + '</b><small>' + esc(t.folder || '') + (ss.length ? (t.folder ? ' · ' : '') + ss.length + ' Sitzung' + (ss.length > 1 ? 'en' : '') : '') + '</small></span>'
       + '<div class="tchips">' + (t.chat ? '<a class="chip chat" href="' + esc(claudeLink('chat/' + t.chat)) + '">Chat ↗</a>' : '') + ss.slice(0, 3).map(n => chipOf(t, n)).join('')
