@@ -1397,7 +1397,7 @@ if (S.cockpit) {
     const m = await S.metaPath(P.register).catch(() => null); st.registerUrl = m ? m.webUrl : null;
   }
   // Veraltete Fenster (App im Dock, alter Tab) holen sich die neue Version selbst
-  const BUILD = '89fe50eb14';
+  const BUILD = 'c8e5fe8fc1';
   function buildSince() {   // Zeitpunkt, ab dem dieses Cockpit die aktuelle Version zeigt (Chris 02.11.)
     let o = null; try { o = JSON.parse(localStorage.getItem('cockpit-build-since') || 'null'); } catch (e) { o = null; }
     if (!o || o.build !== BUILD) { o = { build: BUILD, at: new Date().toISOString() }; try { localStorage.setItem('cockpit-build-since', JSON.stringify(o)); } catch (e) { /* ohne Speicher */ } }
@@ -1695,7 +1695,7 @@ if (S.cockpit) {
       const wt = model ? C.view(model).flatMap(p => p.visible).filter(t => t.line.status === 'wait') : [];   // Status wait ersetzt den Tag #wartet (Chris 16.10.2026)
       const key = t => (t.line.title.split(/[:(]/)[0] || t.line.title).trim().toLowerCase().slice(0, 18);
       const biTasks = new Set([...document.querySelectorAll('#v-heute li[data-bi]')].map(li => { const b = li.querySelector(':scope > b, :scope > strong'); const x = taskForPoint(((b && b.textContent) || ownText(li).split(/(?<=\.)\s/)[0]).replace(/[.:]\s*$/, '').trim()); return x ? x.i : -1; }));
-      const miss = wt.filter(t => !have.includes(key(t)) && !biTasks.has(t.idx) && !(isDueNow(t.line) && field(t.line, 'owner') !== 'buddy'));   // überfällig steht oben unter „Braucht dich“ (Chris 06.11.)   // steht schon unter „Braucht dich“: nicht doppelt in „Wartet auf“ (Chris 05.11.)
+      const miss = wt.filter(t => !have.includes(key(t)) && !biTasks.has(t.idx));   /* auch ueberfaellige Wartet-Tasks stehen hier, nicht unter „Braucht dich“ (Chris 09.12.) */   // überfällig steht oben unter „Braucht dich“ (Chris 06.11.)   // steht schon unter „Braucht dich“: nicht doppelt in „Wartet auf“ (Chris 05.11.)
       if (miss.length && wl) { let n = wl.querySelectorAll('li').length;
         miss.forEach(t => { n++; const note = field(t.line, 'note'); wl.insertAdjacentHTML('beforeend', '<li value="' + n + '" class="wa" data-wa="' + n + '"><b>' + esc(t.line.title) + '.</b>' + (field(t.line, 'due') ? ' Wiedervorlage ' + esc(fmtDue(field(t.line, 'due'))) + '.' : '') + ' <span class="cs">aus dem Board</span></li>'); }); } }
     document.querySelectorAll('#v-heute li[data-wa]').forEach(li => { const th = topicOf(li.textContent); if (th && !li.querySelector('.tchips')) li.insertAdjacentHTML('beforeend', topicChips(th, li.textContent.trim(), false)); });   // „Wartet auf“: Thema + Chats (Chris 10.10.)
@@ -1708,8 +1708,130 @@ if (S.cockpit) {
           + '<a class="chip" data-newchat="' + esc(th ? th.id : '') + '" href="' + esc(buddyUrl(pr)) + '" target="_blank" rel="noopener" title="Neuer Chat mit Buddy: dieser Punkt mit allen zugehörigen Mails">' + (tc.querySelector('a.chip.chat') || started ? 'Neuer Chat ↗' : 'Neuer Chat zu diesem Punkt ↗') + '</a>');
         tc.querySelectorAll('a.chip.chat').forEach(a => { a.dataset.copy = pr; a.textContent = a.textContent.replace(/ ↗$/, ' + dieser Punkt ↗'); a.title = 'Öffnet den bestehenden Chat und kopiert Punkt und Mails: dort Cmd+V und Enter.'; });
       } });
-    addStarred(); addOverdue(); addWaits(); addChatChips(); addNewMailChips(); addStatusChips(); hideDonePoints(); compactLage(); linkStatus(); addTaskDrafts();
+    addStarred(); addOverdue(); addWaits(); addChatChips(); addNewMailChips(); addStatusChips(); hideDonePoints(); compactLage(); linkStatus(); addTaskDrafts(); leanLage();
   }
+  // LEAN-HEUTE v1 (Chris 09.12.2026: „zu viel Rot macht mir Angst“): drei Stufen, Rot nur fuer Heute (max 3), eine Hauptaktion je Punkt, Rest im ⋯-Menue, Pausiert eingeklappt
+  const LX_CSS = `
+body.lx-heute #kpis{display:none}
+.lx .ch{align-items:flex-start;flex-wrap:wrap;gap:8px}.lx .ch>h2{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.lx-hero{flex:1;min-width:200px}.lx-title{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink);line-height:1.2}.lx-sub{font-size:13px;color:var(--ink3);margin-top:2px}
+.lx .ch>.cs{font-size:12px;color:var(--ink3);align-self:center}
+.lx-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:4px 0 8px}
+.lx-tile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;border:0;border-radius:12px;background:var(--holdbg);color:var(--ink);cursor:pointer;text-align:left;min-height:0}
+.lx-tile b{font-size:20px;font-weight:600;line-height:1.15}
+.lx-tile span{font-size:12px;color:var(--ink2)}
+.lx-tile.hot{background:var(--hotbg)}.lx-tile.hot b,.lx-tile.hot span{color:var(--hot)}
+.lx-note{margin:0 0 4px;font-size:13px;color:var(--ink2)}.lx-note>summary{cursor:pointer;color:var(--ink3);font-size:12px;list-style:none}.lx-note>summary::-webkit-details-marker{display:none}
+.lx .md ol.lx-ol{display:flex;flex-direction:column;list-style:none;margin:0;padding:0}
+.lx .md ol.lx-ol>li{position:relative;list-style:none;margin:0;padding:12px 4px 12px 22px;border:0;border-bottom:1px solid var(--line);border-radius:0;font-size:13px;color:var(--ink2);line-height:1.45;background:none}
+.lx .md ol.lx-ol>li::after{content:none}
+.lx .md ol.lx-ol>li::before{content:"";position:absolute;left:6px;top:18px;width:8px;height:8px;border-radius:50%;background:var(--ink3)}
+.lx .md ol.lx-ol>li[data-lx=heute]::before{background:var(--hot)}
+.lx .md ol.lx-ol>li[data-lx=woche]::before{background:var(--warm)}
+.lx .md ol.lx-ol>li:hover{background:var(--line)}
+.lx .md ol.lx-ol>li>b,.lx .md ol.lx-ol>li>strong{display:block;color:var(--ink);font-size:14px;font-weight:600;text-decoration:none;margin-bottom:2px}
+.lx .md ol.lx-ol>li.lx-h{padding:20px 0 6px;border:0;font-size:12px;font-weight:600;color:var(--ink3);cursor:default}
+.lx .md ol.lx-ol>li.lx-h:hover{background:none}
+.lx .md ol.lx-ol>li.lx-h::before{display:none}
+.lx .md ol.lx-ol>li.lx-h button{font-size:12px;padding:4px 10px;margin-top:4px}
+.lx .md ol.lx-ol:not(.lx-all)>li.lx-x{display:none!important}
+.lx-meta{display:inline-block;margin-right:6px;font-size:12px;color:var(--ink3);font-weight:500}
+.lx-sr{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;white-space:nowrap!important;padding:0!important;margin:0!important}
+.lx-act{float:right;display:flex;gap:4px;align-items:center;margin:0 0 4px 12px;position:relative}
+.lx-pri{font-size:12px;padding:4px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--card);color:var(--ink);text-decoration:none;white-space:nowrap;font-weight:500;cursor:pointer}
+.lx-pri:hover{border-color:var(--ink3)}
+.lx-more{position:relative}
+.lx-more>summary{list-style:none;cursor:pointer;padding:2px 8px;border-radius:8px;color:var(--ink3);font-size:16px;line-height:1.4;user-select:none}
+.lx-more>summary::-webkit-details-marker{display:none}
+.lx-more[open]>summary,.lx-more>summary:hover{background:var(--holdbg);color:var(--ink)}
+.lx-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;min-width:220px;max-width:min(440px,80vw);display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:8px;background:var(--card);border:1px solid var(--line2);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);font-size:13px;color:var(--ink)}
+.lx-menu .chip,.lx-menu button{margin:0;text-align:left;display:block}
+.lx-menu .lacts{display:flex;flex-direction:column;gap:6px}
+.lx .tchips:empty{display:none}
+.lx .lx-hid{display:none!important}
+.lx .lagefold{margin-top:12px}
+@media (max-width:640px){.lx-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.lx-act{float:none;justify-content:flex-start;margin:6px 0 0}}
+`;
+  function leanLage() {
+    const root = document.querySelector('#v-heute .md'); if (!root) return;
+    if (!document.getElementById('lxcss')) { const s = document.createElement('style'); s.id = 'lxcss'; s.textContent = LX_CSS; document.head.appendChild(s); }
+    const card = root.closest('section.card'); if (!card) return; card.classList.add('lx');
+    // Kopf
+    const hd0 = card.querySelector('.ch'); if (hd0 && !hd0.querySelector('.lx-title')) { const ne = st.cal && st.cal.length ? nextEvent() : null;
+      hd0.insertAdjacentHTML('afterbegin', '<div class="lx-hero"><div class="lx-title">Let\'s do this, Chris</div><div class="lx-sub">' + esc(new Date().toLocaleDateString('de-CH', { weekday: 'long', day: 'numeric', month: 'long' }) + (ne ? ' · ' + ne : '')) + '</div></div>'); }
+    // Buddys Status-Absatz einklappen
+    { const pre = []; let n = root.firstElementChild; while (n && !/^H[1-6]$/.test(n.tagName) && !n.classList.contains('lagefold')) { pre.push(n); n = n.nextElementSibling; }
+      if (pre.length) { const det = document.createElement('details'); det.className = 'lx-note'; det.innerHTML = '<summary>Buddys Einschätzung ›</summary>'; pre[0].before(det); pre.forEach(e => det.appendChild(e)); } }
+    // Stufen
+    const lis = [...root.querySelectorAll('li[data-bi]')]; const ol = lis.length ? lis[0].parentElement : null;
+    const src = (st.useGh ? st.lageGh : st.brief) || '';
+    const refs = re => { const l = src.split('\n').find(x => re.test(x)) || ''; return new Set((l.match(/Punkt\s+\d+/g) || []).map(x => x.replace(/\D/g, ''))); };
+    const hot = refs(/Heute unbedingt/i);
+    const waFold = document.getElementById('waFold'); let moved = 0; const cnt = { heute: 0, woche: 0, zeit: 0 };
+    const leanRow = li => {
+      if (li.querySelector(':scope > .lx-act')) return;
+      const badge = li.querySelector('.odbadge'); const bt = badge ? badge.textContent : '';
+      const b = li.querySelector(':scope > b, :scope > strong');
+      let meta = '';
+      if (badge) { badge.classList.add('lx-sr'); const m = bt.match(/seit\s+([\d.]+)/); meta = /Heute fällig/.test(bt) ? 'heute fällig' : /Antwort da/.test(bt) ? 'Antwort da' : m ? (li.classList.contains('waitx') ? 'wartet seit ' : 'Frist ') + m[1].replace(/\.$/, '') : bt; }
+      if (b && b.firstChild && b.firstChild.nodeType === 3) { const m = b.firstChild.nodeValue.match(/^\s*Überfällig seit\s+([\d.]+?)\.?:\s*/i);
+        if (m) { const sp = document.createElement('span'); sp.className = 'lx-sr'; sp.textContent = m[0]; b.firstChild.nodeValue = b.firstChild.nodeValue.slice(m[0].length); b.insertBefore(sp, b.firstChild); if (!meta) meta = 'Frist ' + m[1]; } }
+      if (meta && b) b.insertAdjacentHTML('afterend', '<span class="lx-meta">' + esc(meta) + '</span>');
+      let cands = [...li.querySelectorAll('.lacts, .tchips, a.chip, button.chip, button[data-mdone]')]; cands = cands.filter(x => !cands.some(y => y !== x && y.contains(x)));
+      const pri = li.querySelector('[data-oddone]') || li.querySelector('a.chip.mail') || li.querySelector('[data-ptdone]') || li.querySelector('[data-wnudge], [data-wfollow]') || li.querySelector('a.chip[href], a.chip[data-open]') || null;
+      const act = document.createElement('span'); act.className = 'lx-act';
+      if (pri) { const p = pri.cloneNode(true); p.classList.add('lx-pri'); p.classList.remove('chip'); if (p.id) p.removeAttribute('id'); if (p.dataset.oddone) p.textContent = 'Erledigt'; else if (p.classList.contains('mail')) p.textContent = 'Mail ↗'; act.appendChild(p); }
+      const rest = cands.filter(x => x.isConnected && (x.textContent.trim() || x.children.length));
+      if (rest.length) { const det = document.createElement('details'); det.className = 'lx-more'; det.innerHTML = '<summary aria-label="Weitere Aktionen" title="Weitere Aktionen">⋯</summary><div class="lx-menu"></div>'; const mn = det.querySelector('.lx-menu'); rest.forEach(x => mn.appendChild(x)); act.appendChild(det); }
+      if (act.childNodes.length) li.insertBefore(act, li.firstChild);
+    };
+    if (ol) {
+      ol.classList.add('lx-ol');
+      const sec = ol.previousElementSibling; if (sec && /^H[1-6]$/.test(sec.tagName) && /Braucht dich/i.test(sec.textContent)) sec.classList.add('lx-hid');
+      ol.querySelectorAll(':scope > li.lx-h').forEach(x => x.remove());
+      const items = [...ol.querySelectorAll(':scope > li')].filter(li => li.style.display !== 'none' && !li.classList.contains('done'));
+      const tiers = { heute: [], woche: [], zeit: [] };
+      items.forEach(li => {
+        const bt = (li.querySelector('.odbadge') || {}).textContent || ''; const bx = ((li.querySelector(':scope > b, :scope > strong') || {}).textContent || '') + ' ' + bt;
+        if (li.classList.contains('waitx') && !/Antwort da/.test(bt) && waFold) { leanRow(li); let wl = waFold.querySelector('ol.lx-wl'); if (!wl) { waFold.querySelector('summary').insertAdjacentHTML('afterend', '<ol class="lx-ol lx-wl"></ol>'); wl = waFold.querySelector('ol.lx-wl'); } li.dataset.lx = 'zeit'; wl.appendChild(li); moved++; return; }
+        let t;
+        if ((li.dataset.bi && hot.has(li.dataset.bi)) || /Heute fällig/.test(bt) || /Sicherheitsvorfall|offengelegt|kompromittiert/i.test(bx)) t = 'heute';
+        else if (li.classList.contains('overdue') || li.classList.contains('starred') || li.classList.contains('waitx') || /überfällig|fällig|frist/i.test(bx)) t = 'woche';
+        else t = li.dataset.bi ? 'zeit' : 'woche';
+        tiers[t].push(li); });
+      while (tiers.heute.length > 3) tiers.woche.unshift(tiers.heute.pop());
+      tiers.woche.sort((a, b) => (a.dataset.bi ? 0 : 1) - (b.dataset.bi ? 0 : 1));
+      const LBL = { heute: 'Heute', woche: 'Diese Woche', zeit: 'Wenn Zeit' }; let base = 0;
+      ['heute', 'woche', 'zeit'].forEach(k => { base += 1000; const arr = tiers[k]; cnt[k] = arr.length; if (!arr.length) return;
+        ol.insertAdjacentHTML('beforeend', '<li class="lx-h" role="presentation" data-lxh="' + k + '" style="order:' + (base - 1) + '">' + LBL[k] + '</li>');
+        arr.forEach((li, i) => { li.dataset.lx = k; li.style.order = String(base + i); li.classList.toggle('lx-x', k === 'woche' && i >= 5); leanRow(li); });
+        if (k === 'woche' && arr.length > 5) ol.insertAdjacentHTML('beforeend', '<li class="lx-h" role="presentation" style="order:' + (base + 999) + '"><button data-lxall="1">' + (ol.classList.contains('lx-all') ? 'Weniger zeigen' : 'Weitere ' + (arr.length - 5) + ' zeigen') + '</button></li>'); });
+    }
+    // Weitere Abschnitte (Offene Mails, Vorschläge …) einklappen
+    [...root.querySelectorAll(':scope > h3, :scope > h4, :scope > h5')].forEach(h => { if (h.classList.contains('lx-hid')) return; const els = []; let n = h.nextElementSibling; while (n && !/^H[1-6]$/.test(n.tagName) && !n.classList.contains('lagefold')) { els.push(n); n = n.nextElementSibling; }
+      const k = els.reduce((a, e) => a + e.querySelectorAll('li').length, 0); const det = document.createElement('details'); det.className = 'lagefold'; det.innerHTML = '<summary>' + esc(h.textContent.replace(/\s*\(\d+\)\s*$/, '')) + (k ? ' · ' + k : '') + '</summary>'; h.before(det); els.forEach(e => det.appendChild(e)); h.remove(); });
+    // Wartet auf: Zahl und Hinweis
+    let nWait = 0; if (waFold) { const s = waFold.querySelector('summary'); const m = s && s.textContent.match(/(\d+)/); nWait = (m ? +m[1] : 0) + moved; if (moved && s && !s.dataset.lx) { s.dataset.lx = '1'; s.insertAdjacentHTML('beforeend', ' · ' + moved + ' zum Nachfassen'); } waFold.querySelectorAll('ol.lx-wl > li').forEach(leanRow); }
+    // Pausiert
+    const holds = model ? model.lines.map((l, i) => ({ l, i })).filter(x => x.l && x.l.status === 'hold') : [];
+    const old = document.getElementById('lxHold'); if (old) old.remove();
+    if (holds.length) { const det = document.createElement('details'); det.className = 'lagefold'; det.id = 'lxHold'; if (lsGet('cockpit-hold-open')) det.open = true;
+      det.innerHTML = '<summary>⏸ ' + holds.length + ' pausiert · keine Fristen, kein Nachfassen</summary><ol class="lx-ol">' + holds.map(x => { const kid = 'k' + x.i; keys.set(kid, C.keyOf(model, x.i)); return '<li data-lx="zeit" data-topen="' + kid + '" title="Klicken: Task öffnen"><b>' + esc(x.l.title.slice(0, 140)) + '</b></li>'; }).join('') + '</ol>';
+      root.appendChild(det); }
+    // Zähler
+    const tl = card.querySelector('.lx-tiles'); if (tl) tl.remove();
+    const tile = (k, n, l, cls) => '<button class="lx-tile' + (cls ? ' ' + cls : '') + '" data-lxgo="' + k + '"><b>' + n + '</b><span>' + l + '</span></button>';
+    const hd = card.querySelector('.ch'); if (hd) hd.insertAdjacentHTML('afterend', '<div class="lx-tiles">' + tile('heute', cnt.heute, 'heute', cnt.heute ? 'hot' : '') + tile('woche', cnt.woche, 'diese Woche', '') + tile('wait', nWait, 'warten', '') + tile('hold', holds.length, 'pausiert', '') + '</div>');
+  }
+  document.addEventListener('click', e => {
+    const t = e.target.closest && e.target.closest('[data-lxgo], [data-lxall]');
+    if (!t) { document.querySelectorAll('details.lx-more[open]').forEach(d => { if (!d.contains(e.target)) d.open = false; }); return; }
+    e.preventDefault(); e.stopPropagation();
+    if (t.dataset.lxall) { const ol = t.closest('ol'); ol.classList.toggle('lx-all'); t.textContent = ol.classList.contains('lx-all') ? 'Weniger zeigen' : 'Weitere ' + ol.querySelectorAll(':scope > li.lx-x').length + ' zeigen'; return; }
+    const k = t.dataset.lxgo; const fold = k === 'wait' ? document.getElementById('waFold') : k === 'hold' ? document.getElementById('lxHold') : null;
+    if (fold) { fold.open = !fold.open; return; }   /* kein Auto-Scroll (Regel 09.10.): nur auf- und zuklappen */
+    const h = document.querySelector('#v-heute li.lx-h[data-lxh="' + k + '"]'); if (k === 'woche') { const ol = h && h.closest('ol'); if (ol && !ol.classList.contains('lx-all')) { const btn = ol.querySelector('[data-lxall]'); if (btn) btn.click(); } } }, true);
+  document.addEventListener('toggle', e => { if (e.target && e.target.id === 'lxHold') lsSet('cockpit-hold-open', e.target.open ? '1' : ''); }, true);
   // Status-Empfehlungen klickbar (Chris 09.11.): „(Punkt N)“ springt zum Punkt in „Braucht dich“ und hebt ihn hervor
   function linkStatus() {
     const root = document.querySelector('#v-heute .md'); if (!root) return; const stop = [...root.children].find(x => /^H[1-6]$/.test(x.tagName));
@@ -1790,13 +1912,13 @@ if (S.cockpit) {
     const lis = [...document.querySelectorAll('#v-heute li[data-bi]')]; const ol = lis.length ? lis[0].parentElement : null; if (!ol || !model) return;
     ol.querySelectorAll('li.overdue-x').forEach(x => x.remove());
     const doneKey = li => { const d = st.dec['lage:' + ptTitle(li).toLowerCase().replace(/\s+/g, ' ')]; return d && d.status === 'done'; };
-    const ts = C.view(model).flatMap(p => p.visible).filter(t => isDueNow(t.line) && field(t.line, 'owner') !== 'buddy').sort(   /* owner: buddy = Buddy erledigt selbst, nie Chris' Lage (Chris 24.11.) */(a, b) => field(a.line, 'due') < field(b.line, 'due') ? -1 : 1);
+    const ts = C.view(model).flatMap(p => p.visible).filter(t => t.line.status === 'active' && isDueNow(t.line) && field(t.line, 'owner') !== 'buddy')   /* nur aktive: wait gehoert in „Wartet auf“, hold zeigt keine Fristen (Chris 09.12.) */.sort(   /* owner: buddy = Buddy erledigt selbst, nie Chris' Lage (Chris 24.11.) */(a, b) => field(a.line, 'due') < field(b.line, 'due') ? -1 : 1);
     [...ts].reverse().forEach(t => { const due = field(t.line, 'due'); const badge = '<span class="odbadge">' + (due === tdyS() ? 'Heute fällig' : 'Überfällig seit ' + esc(fmtDue(due))) + '</span> ';
       const hit = lis.find(li => !li.dataset.struck && !doneKey(li) && (taskForPoint(ptTitle(li)) || {}).i === t.idx);
       if (hit) { const hk = 'k' + t.idx; keys.set(hk, C.keyOf(model, t.idx)); hit.dataset.topen = hk; hit.title = 'Klicken: Task öffnen und bearbeiten'; hit.classList.add('overdue'); if (!hit.querySelector('.odbadge') && !/^\s*Überfällig seit/i.test(ownText(hit))) hit.insertAdjacentHTML('afterbegin', badge);   /* steht schon im Titel: nicht doppelt (Chris 09.11.) */ ol.insertBefore(hit, ol.firstChild); return; }
       document.querySelectorAll('#v-heute li[data-wa]').forEach(li => { if ((taskForPoint(ptTitle(li)) || {}).i === t.idx) { li.style.display = 'none'; li.dataset.odmoved = '1'; } });
       const kid = 'k' + t.idx; keys.set(kid, C.keyOf(model, t.idx)); const wo = field(t.line, 'wait_on');
-      ol.insertAdjacentHTML('afterbegin', '<li class="overdue overdue-x" data-od="' + t.idx + '" data-topen="' + kid + '" title="Klicken: Task öffnen und bearbeiten">' + badge + '<b>' + esc(t.line.title.slice(0, 120)) + '.</b> Task ' + t.num + '/, ' + esc(ST_LBL[t.line.status] || t.line.status) + (wo ? ', wartet auf ' + esc(wo) : '') + '. Bleibt hier, bis erledigt oder neue Frist. '
+      ol.insertAdjacentHTML('afterbegin', '<li class="overdue overdue-x" data-od="' + t.idx + '" data-topen="' + kid + '" title="Klicken: Task öffnen und bearbeiten">' + badge + '<b>' + esc(t.line.title.slice(0, 120)) + '</b>' + (wo ? 'Wartet auf ' + esc(wo) + '. ' : '') + 'Task ' + t.num + '/. '
         + '<a class="chip" data-odpush="' + kid + '" data-days="7" title="Frist auf ' + esc(fmtDue(plusDays(7))) + ' setzen">Frist +7 Tage</a> <a class="chip" data-open="' + kid + '" title="Task öffnen, Frist frei setzen">Andere Frist</a> <a class="chip" data-oddone="' + kid + '" data-ptitle="' + esc(t.line.title.slice(0, 80)) + '">Task erledigt</a></li>'); });
   }
   document.addEventListener('click', async e => { const b = e.target.closest && e.target.closest('[data-odpush],[data-oddone]'); if (!b) return; e.preventDefault(); e.stopPropagation();
@@ -2729,6 +2851,7 @@ if (S.cockpit) {
     TABS.forEach(([k]) => { $('v-' + k).style.display = k === tab ? '' : 'none'; });
     document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     $('bar').style.display = tab === 'tasks' ? 'flex' : 'none';
+    document.body.classList.toggle('lx-heute', tab === 'heute');
     lsSet('cockpit-tab', tab); try { window.scrollTo(0, 0); } catch (e) { /* ohne Scroll */ }
     if (tab !== 'mails') st.needsSel = false;
     st.termSel = false;
