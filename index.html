@@ -441,7 +441,7 @@ button:disabled{ opacity:.55; cursor:default; }
         const i = findTask(model, op.key); if (i < 0) return 'Task nicht mehr gefunden (inzwischen geaendert?)';
         const t = L[i];
         if (op.title != null) { const v = clean(op.title); if (!v) return 'Titel darf nicht leer sein'; t.title = v; }
-        ['due', 'repeat', 'tags', 'link', 'note'].forEach(k => { if (op[k] != null) setField(t, k, op[k]); });
+        ['due', 'repeat', 'tags', 'wait_on', 'wait_since', 'owner', 'link', 'note'].forEach(k => { if (op[k] != null) setField(t, k, op[k]); });   // wait_on/wait_since/owner: Durchgang (Chris 10.12.)
         if (op.status) { const prevSt = t.status; t.status = op.status; waitStamp(t, prevSt); }
         t.dirty = true; return null;
       }
@@ -1198,6 +1198,7 @@ if (S.cockpit) {
     decisions: 'AI-CoS/knowledge/cockpit/decisions.json',
     refresh: 'AI-CoS/knowledge/cockpit/refresh-request.json',
     portfolio: 'AI-CoS/knowledge/cockpit/portfolio.json',
+    durchgang: 'AI-CoS/knowledge/cockpit/durchgang.json',   // Buddys Vorschlag je aktivem Task fuer den Knopf Durchgang (Chris 10.12.)
     aliases: 'AI-CoS/knowledge/cockpit/aliases.json',   // Rufnamen → Namen in Mails, z.B. namfon → chaiyakham (pflegt Buddy, Chris 20.10.)
     stilEmpf: 'AI-CoS/knowledge/stil-empfaenger.md', lernVer: 'AI-CoS/knowledge/lernen/verarbeitet.json', taskMuster: 'AI-CoS/knowledge/lernen/task-muster.md',   // 7y, Spiegel aus dem Lauf (14.11.)
     jobs: 'AI-CoS/knowledge/cockpit/jobs-queue.json'   // Antworten fuer geteilte Postfaecher (jobs@), schreibt Buddy, Chris loest per Klick aus (20.10.)
@@ -1402,7 +1403,7 @@ if (S.cockpit) {
     const m = await S.metaPath(P.register).catch(() => null); st.registerUrl = m ? m.webUrl : null;
   }
   // Veraltete Fenster (App im Dock, alter Tab) holen sich die neue Version selbst
-  const BUILD = 'e1fb49ad66';
+  const BUILD = '0122a7ca73';
   function buildSince() {   // Zeitpunkt, ab dem dieses Cockpit die aktuelle Version zeigt (Chris 02.11.)
     let o = null; try { o = JSON.parse(localStorage.getItem('cockpit-build-since') || 'null'); } catch (e) { o = null; }
     if (!o || o.build !== BUILD) { o = { build: BUILD, at: new Date().toISOString() }; try { localStorage.setItem('cockpit-build-since', JSON.stringify(o)); } catch (e) { /* ohne Speicher */ } }
@@ -1715,7 +1716,7 @@ if (S.cockpit) {
           + '<a class="chip" data-newchat="' + esc(th ? th.id : '') + '" href="' + esc(buddyUrl(pr)) + '" target="_blank" rel="noopener" title="Neuer Chat mit Buddy: dieser Punkt mit allen zugehörigen Mails">' + (tc.querySelector('a.chip.chat') || started ? 'Neuer Chat ↗' : 'Neuer Chat zu diesem Punkt ↗') + '</a>');
         tc.querySelectorAll('a.chip.chat').forEach(a => { a.dataset.copy = pr; a.textContent = a.textContent.replace(/ ↗$/, ' + dieser Punkt ↗'); a.title = 'Öffnet den bestehenden Chat und kopiert Punkt und Mails: dort Cmd+V und Enter.'; });
       } });
-    addStarred(); addOverdue(); addWaits(); addChatChips(); addNewMailChips(); addStatusChips(); hideDonePoints(); compactLage(); linkStatus(); addTaskDrafts(); leanLage();
+    boardSync(); addStarred(); addOverdue(); addWaits(); addChatChips(); addNewMailChips(); addStatusChips(); hideDonePoints(); compactLage(); linkStatus(); addTaskDrafts(); leanLage();
   }
   // LEAN-HEUTE v1 (Chris 09.12.2026: „zu viel Rot macht mir Angst“): drei Stufen, Rot nur fuer Heute (max 3), eine Hauptaktion je Punkt, Rest im ⋯-Menue, Pausiert eingeklappt
   const LX_CSS = `
@@ -1837,7 +1838,7 @@ body.lx-heute #kpis{display:none}
     // Zähler
     const tl = card.querySelector('.lx-tiles'); if (tl) tl.remove();
     const tile = (k, n, l, cls) => '<button class="lx-tile' + (cls ? ' ' + cls : '') + '" data-lxgo="' + k + '" title="Zu „' + l + '“ springen"><b>' + n + '</b><span>' + l + '</span></button>';
-    const hd = card.querySelector('.ch'); if (hd) hd.insertAdjacentHTML('afterend', '<div class="lx-tiles">' + tile('heute', cnt.heute, 'heute', cnt.heute ? 'hot' : '') + tile('woche', cnt.woche, 'diese Woche', '') + tile('wait', nWait, 'warten', '') + tile('hold', holds.length, 'pausiert', '') + '</div>');
+    const hd = card.querySelector('.ch'); if (hd) hd.insertAdjacentHTML('afterend', '<div class="lx-tiles">' + tile('heute', cnt.heute, 'heute', cnt.heute ? 'hot' : '') + tile('woche', cnt.woche, 'diese Woche', '') + tile('wait', nWait, 'warten', '') + tile('hold', holds.length, 'pausiert', '') + '</div>' + dgButton());
   }
   document.addEventListener('click', e => {
     const t = e.target.closest && e.target.closest('[data-lxgo], [data-lxall]');
@@ -1971,6 +1972,98 @@ body.lx-heute #kpis{display:none}
     const m = anyMail(b.dataset.mstar); if (!m) return; const on = !mailStar(m);
     await decide('star:' + m.internetMessageId, on ? 'on' : 'off', { subject: m.subject || '', from: fromOf(m), received: m.receivedDateTime || '' });
     kpis(); paintMails(); paintHeute(); toast(on ? 'Braucht mich: steht jetzt unter „Braucht dich“, Buddy führt es in der Lage.' : 'Nicht mehr „Braucht mich“.'); }, true);
+  // Lage folgt sofort dem Board (Chris 10.12.: Dreaming KW49 und Acrobat standen noch in der Lage, obwohl im Board erledigt bzw. Frist verschoben).
+  // Ohne neuen Lauf: Punkt unter „Braucht dich“ oder „Wartet auf“ wird ausgeblendet (unter „✓ N erledigt (zeigen)“), wenn sein Board-Task
+  // (a) erledigt ist (alle Treffer über den Board-Titel bis „:“ erledigt, kein offener), (b) unter „Braucht dich“ auf Wartet/On-Hold steht
+  // und keine Mail am Punkt hängt, oder (c) der Punkt „Überfällig/Frist“ meldet, die Board-Frist aber mehr als 7 Tage in der Zukunft liegt.
+  function doneTaskForPoint(title) {
+    if (!model || !title) return null; const nt = normT(title); if (nt.length < 4) return null;
+    const hit = x => { const tt = normT(x.title), k = normT(x.title.split(/[:(]/)[0]); return tt.startsWith(nt.slice(0, 24)) || (k.length >= 4 && (nt === k || nt.startsWith(k + ' '))); };
+    const hs = model.lines.filter(l => l && l.title && l.status && hit(l)); if (!hs.length || hs.some(l => l.status !== 'done')) return null;
+    return hs.sort((a, b) => (field(b, 'done') > field(a, 'done') ? 1 : -1))[0];
+  }
+  function boardSync() {
+    if (!model) return; const lim = plusDays(7); const lageDay = new Date(Date.parse((st.useGh ? st.triageDate : st.briefTime) || 0) || 0).toLocaleDateString('sv-SE');   // nur Tasks, die seit dem Tag der Lage erledigt wurden: was die Lage schon erledigt kannte und trotzdem nennt (z. B. Bewerbungen jobs@), bleibt
+    document.querySelectorAll('#v-heute li[data-bi], #v-heute li[data-wa]').forEach(li => { if (li.dataset.struck || li.classList.contains('done')) return;
+      const title = ptTitle(li); const d = st.dec['lage:' + title.toLowerCase().replace(/\s+/g, ' ')]; if (d && (d.status === 'done' || d.status === 'wrong')) return;
+      let why = ''; const t = taskForPoint(title);
+      if (!t) { const dl = doneTaskForPoint(title); if (dl && field(dl, 'done') >= lageDay) why = 'Board: erledigt' + (field(dl, 'done') ? ' ' + fmtDue(field(dl, 'done')) : ''); }
+      else if (li.dataset.bi !== undefined && (t.l.status === 'wait' || t.l.status === 'hold') && !(li.dataset.mids || '').trim()) why = 'Board: ' + (t.l.status === 'wait' ? 'Wartet' + (field(t.l, 'wait_on') ? ' auf ' + field(t.l, 'wait_on') : '') : 'On-Hold');
+      else if (t.l.status === 'active' && /überfällig|ueberfaellig|frist/i.test(ownText(li)) && /^\d{4}-\d{2}-\d{2}/.test(field(t.l, 'due')) && field(t.l, 'due') > lim && !tagsOf(t.l).some(g => g.toLowerCase() === '#brauchtmich')) why = 'Board: Frist ' + fmtDue(field(t.l, 'due'));
+      if (!why) return;
+      li.classList.add('done'); li.dataset.struck = 'board'; li.title = why + ' (Stand Board, die Lage zieht beim nächsten Lauf nach)';
+      if (!li.querySelector('.donechip')) li.insertAdjacentHTML('afterbegin', '<span class="donechip">' + esc(why) + '</span> '); });
+  }
+  // DURCHGANG (Chris 10.12.: „Tasks zügig durchgehen, geht alles zu lange“): alle aktiven Tasks als eine Liste, je Zeile Buddys Vorschlag
+  // (durchgang.json, schreibt Buddy) und alle Knöpfe sichtbar. Ein Klick speichert ins Board, die Zeile verschwindet, weiter mit der nächsten.
+  // owner: buddy bleibt draussen (Buddy-intern). „Passt so“ blendet den Task 7 Tage aus dem Durchgang aus (decisions.json dg:<titel>).
+  const DG_ORDER = { done: 0, due: 1, wait: 2, hold: 3, buddy: 4, keep: 9 };
+  const dgKey = title => 'dg:' + normT(title).slice(0, 80);
+  function dgTasks() {
+    if (!model) return []; const lim = Date.now() - 7 * 864e5;
+    return C.view(model).flatMap(p => p.visible.map(t => Object.assign({ panel: p.name }, t))).filter(t => t.line.status === 'active' && field(t.line, 'owner') !== 'buddy')
+      .filter(t => { const d = st.dec[dgKey(t.line.title)]; return !(d && d.status === 'keep' && Date.parse(d.at) > lim); });
+  }
+  function dgButton() { const n = dgTasks().length; return n ? '<button class="lx-dg" data-dg="1" title="Alle aktiven Tasks mit Buddys Vorschlag, je ein Klick">Durchgang · ' + n + ' aktive Tasks</button>' : ''; }
+  function dgLabel(s) { return s.do === 'done' ? '✓ Erledigt' : s.do === 'due' ? 'Frist ' + fmtDue(s.due || '') : s.do === 'wait' ? 'Wartet auf ' + (s.wait_on || '…') : s.do === 'hold' ? 'Pausieren' : s.do === 'buddy' ? 'Buddy macht\'s' : 'Passt so'; }
+  async function openDurchgang() {
+    let sug = [];
+    try { const f = await S.readPath(P.durchgang); sug = (JSON.parse((f && f.text) || '{}').items || []); st.dgAt = f && f.modified; } catch (e) { sug = []; }
+    const sOf = t => sug.find(x => x && x.task && (x.task === t.line.title || normT(x.task) === normT(t.line.title))) || null;
+    const ts = dgTasks().map(t => Object.assign(t, { s: sOf(t) })).sort((a, b) => {
+      const oa = a.s ? DG_ORDER[a.s.do] : 5, ob = b.s ? DG_ORDER[b.s.do] : 5; if (oa !== ob) return oa - ob;
+      const da = field(a.line, 'due') || '9999', db = field(b.line, 'due') || '9999'; return da < db ? -1 : da > db ? 1 : 0; });
+    let dl = document.getElementById('dlgDg'); if (!dl) { dl = document.createElement('dialog'); dl.id = 'dlgDg'; document.body.appendChild(dl); }
+    if (!document.getElementById('dgcss')) { const c = document.createElement('style'); c.id = 'dgcss'; c.textContent = DG_CSS; document.head.appendChild(c); }
+    const row = t => { const s = t.s, due = field(t.line, 'due'), kid = esc(t.line.title);
+      const std = [['done', '✓ Erledigt'], ['plus7', '+7 Tage'], ['wait', 'Wartet auf …'], ['hold', 'Pausieren'], ['buddy', 'Buddy macht\'s'], ['keep', 'Passt so']];
+      return '<div class="dgrow" data-dgt="' + kid + '"><div class="dgh"><b data-dgopen="' + kid + '" title="Task öffnen">' + esc(t.line.title.slice(0, 150)) + '</b> <small>' + esc(t.panel) + (due ? ' · Frist ' + esc(fmtDue(due)) : '') + (isOver(t.line) ? ' · überfällig' : '') + '</small></div>'
+        + (s ? '<div class="dgsug">💡 ' + esc(s.text || '') + '</div>' : '<div class="dgsug dgnone">Noch kein Vorschlag von Buddy.</div>')
+        + '<div class="dgact">' + (s ? '<button class="primary" data-dga="sug" title="Buddys Vorschlag übernehmen">' + esc(dgLabel(s)) + '</button>' : '')
+        + std.filter(([a]) => !(s && (a === s.do || (a === 'keep' && s.do === 'keep')))).map(([a, l]) => '<button data-dga="' + a + '">' + l + '</button>').join('') + '</div></div>'; };
+    dl.innerHTML = '<div class="dgwrap"><div class="dgtop"><b>Durchgang</b> <span id="dgCount">' + ts.length + ' aktive Tasks</span>' + (st.dgAt ? ' <small>Vorschläge von Buddy, Stand ' + esc(whenOf(st.dgAt)) + '</small>' : '') + ' <button data-dgclose="1" class="dgx">Schliessen</button></div>'
+      + '<div id="dgList">' + (ts.length ? ts.map(row).join('') : '<p>Alles durch.</p>') + '</div></div>';
+    st.dgSug = sug; if (dl.showModal && !dl.open) dl.showModal(); else dl.setAttribute('open', '');
+  }
+  async function dgAct(rowEl, a) {
+    const title = rowEl.dataset.dgt; const i = model.lines.findIndex(l => l && l.title === title && l.status === 'active'); if (i < 0) { toast('Task nicht mehr aktiv (anderswo geändert).'); rowEl.remove(); return; }
+    const k = C.keyOf(model, i); const s = (st.dgSug || []).find(x => x && x.task && (x.task === title || normT(x.task) === normT(title))) || {};
+    let act = a === 'sug' ? (s.do || 'keep') : a; const d = new Date(), dd = String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.';
+    let op = null, msg = '';
+    if (act === 'done') { op = { type: 'status', key: k, status: 'done' }; msg = 'Erledigt'; }
+    else if (act === 'due') { op = { type: 'edit', key: k, due: s.due }; msg = 'Frist ' + fmtDue(s.due); }
+    else if (act === 'plus7') { op = { type: 'edit', key: k, due: plusDays(7) }; msg = 'Frist ' + fmtDue(plusDays(7)); }
+    else if (act === 'wait') { const wo = a === 'sug' && s.wait_on ? s.wait_on : window.prompt('Wartet auf wen?', s.wait_on || ''); if (wo === null || !String(wo).trim()) return;
+      op = { type: 'edit', key: k, status: 'wait', wait_on: String(wo).trim() }; if (a === 'sug' && s.wait_since) op.wait_since = s.wait_since; msg = 'Wartet auf ' + String(wo).trim(); }
+    else if (act === 'hold') { op = { type: 'status', key: k, status: 'hold' }; msg = 'Pausiert'; }
+    else if (act === 'buddy') { op = { type: 'edit', key: k, owner: 'buddy', note: (dd + ' Durchgang: Buddy macht\'s (Chris). ' + field(model.lines[i], 'note')).trim() }; msg = 'Buddy macht\'s'; }
+    else if (act === 'keep') { await decide(dgKey(title), 'keep', { title: title.slice(0, 100) }); msg = 'Passt so (7 Tage aus dem Durchgang)'; }
+    rowEl.classList.add('dgbusy'); rowEl.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    const ok = op ? await commit(op) : true;
+    if (!ok) { rowEl.classList.remove('dgbusy'); rowEl.querySelectorAll('button').forEach(b => { b.disabled = false; }); return; }
+    if (op) await decide(dgKey(title), 'did', { title: title.slice(0, 100), act, sug: s.do || '', took: a === 'sug' });   // Trefferquote der Vorschläge: übernommen oder anders entschieden
+    rowEl.remove(); const n = document.querySelectorAll('#dgList .dgrow').length; const c = document.getElementById('dgCount'); if (c) c.textContent = n + ' aktive Tasks';
+    if (!n) document.getElementById('dgList').innerHTML = '<p>Alles durch.</p>';
+    toast(msg + ': ' + title.slice(0, 60));
+  }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest && e.target.closest('[data-dg],[data-dga],[data-dgclose],[data-dgopen]'); if (!b) return; e.preventDefault(); e.stopPropagation();
+    if (b.dataset.dg) { await openDurchgang(); return; }
+    const dl = document.getElementById('dlgDg');
+    if (b.dataset.dgclose) { if (dl) { if (dl.close) dl.close(); else dl.removeAttribute('open'); } paintHeute(); return; }
+    if (b.dataset.dgopen) { const i = model.lines.findIndex(l => l && l.title === b.dataset.dgopen && l.status === 'active'); if (i >= 0) { const kid = 'dk' + i; keys.set(kid, C.keyOf(model, i)); if (dl && dl.close) dl.close(); openTask(kid); } return; }
+    await dgAct(b.closest('.dgrow'), b.dataset.dga); }, true);
+  const DG_CSS = `
+.lx-dg{margin:0 0 10px;padding:8px 14px;border-radius:10px;border:1px solid var(--line,#d9dce1);background:var(--card,#fff);color:var(--ink);font-weight:600;cursor:pointer}
+#dlgDg{width:min(980px,96vw);max-height:92vh;padding:0;border:0;border-radius:14px}
+#dlgDg .dgwrap{padding:14px 18px}
+#dlgDg .dgtop{display:flex;gap:10px;align-items:baseline;position:sticky;top:0;background:inherit;padding-bottom:8px;border-bottom:1px solid var(--line,#e3e5e8)}
+#dlgDg .dgtop b{font-size:18px}#dlgDg .dgtop small{color:var(--ink3)}#dlgDg .dgx{margin-left:auto}
+#dlgDg .dgrow{padding:10px 0;border-bottom:1px solid var(--line,#eceef1)}
+#dlgDg .dgh b{cursor:pointer}#dlgDg .dgh small{color:var(--ink3);margin-left:4px}
+#dlgDg .dgsug{margin:4px 0 6px;font-size:14px}#dlgDg .dgnone{color:var(--ink3)}
+#dlgDg .dgact{display:flex;flex-wrap:wrap;gap:6px}#dlgDg .dgact button{padding:5px 10px}
+#dlgDg .dgbusy{opacity:.45}`;
   // Erledigte Punkte sofort ausblenden, ohne Aktualisieren (Chris 02.11.); pro Liste ein Knopf zum Zeigen
   let showDone = false;
   function hideDonePoints() {
