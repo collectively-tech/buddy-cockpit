@@ -1402,7 +1402,7 @@ if (S.cockpit) {
     const m = await S.metaPath(P.register).catch(() => null); st.registerUrl = m ? m.webUrl : null;
   }
   // Veraltete Fenster (App im Dock, alter Tab) holen sich die neue Version selbst
-  const BUILD = '9779e98761';
+  const BUILD = 'e1fb49ad66';
   function buildSince() {   // Zeitpunkt, ab dem dieses Cockpit die aktuelle Version zeigt (Chris 02.11.)
     let o = null; try { o = JSON.parse(localStorage.getItem('cockpit-build-since') || 'null'); } catch (e) { o = null; }
     if (!o || o.build !== BUILD) { o = { build: BUILD, at: new Date().toISOString() }; try { localStorage.setItem('cockpit-build-since', JSON.stringify(o)); } catch (e) { /* ohne Speicher */ } }
@@ -1728,6 +1728,8 @@ body.lx-heute #kpis{display:none}
 .lx-tile b{font-size:20px;font-weight:600;line-height:1.15}
 .lx-tile span{font-size:12px;color:var(--ink2)}
 .lx-tile.hot{background:var(--hotbg)}.lx-tile.hot b,.lx-tile.hot span{color:var(--hot)}
+.lx-tile:hover{box-shadow:inset 0 0 0 1px var(--line2)}.lx-tile:hover span{text-decoration:underline}
+.lx details.lagefold.flash,.lx .md ol.lx-ol>li.lx-h.flash{outline:2px solid var(--acc);outline-offset:3px;border-radius:8px}
 .lx-note{margin:0 0 4px;font-size:13px;color:var(--ink2)}.lx-note>summary{cursor:pointer;color:var(--ink3);font-size:12px;list-style:none}.lx-note>summary::-webkit-details-marker{display:none}
 .lx .md ol.lx-ol{display:flex;flex-direction:column;list-style:none;margin:0;padding:0}
 .lx .md ol.lx-ol>li{position:relative;list-style:none;margin:0;padding:12px 4px 12px 22px;border:0;border-bottom:1px solid var(--line);border-radius:0;font-size:13px;color:var(--ink2);line-height:1.45;background:none}
@@ -1834,7 +1836,7 @@ body.lx-heute #kpis{display:none}
     { const cols = card.closest('.cols'), hb = document.getElementById('hbody'); if (cols && hb && hb.firstElementChild !== cols) { const lead = [...hb.children].filter(x => x !== cols && hb.children[[...hb.children].indexOf(x)] && [...hb.children].indexOf(x) < [...hb.children].indexOf(cols)); hb.prepend(cols); lead.forEach(x => cols.after(x)); } }
     // Zähler
     const tl = card.querySelector('.lx-tiles'); if (tl) tl.remove();
-    const tile = (k, n, l, cls) => '<button class="lx-tile' + (cls ? ' ' + cls : '') + '" data-lxgo="' + k + '"><b>' + n + '</b><span>' + l + '</span></button>';
+    const tile = (k, n, l, cls) => '<button class="lx-tile' + (cls ? ' ' + cls : '') + '" data-lxgo="' + k + '" title="Zu „' + l + '“ springen"><b>' + n + '</b><span>' + l + '</span></button>';
     const hd = card.querySelector('.ch'); if (hd) hd.insertAdjacentHTML('afterend', '<div class="lx-tiles">' + tile('heute', cnt.heute, 'heute', cnt.heute ? 'hot' : '') + tile('woche', cnt.woche, 'diese Woche', '') + tile('wait', nWait, 'warten', '') + tile('hold', holds.length, 'pausiert', '') + '</div>');
   }
   document.addEventListener('click', e => {
@@ -1842,9 +1844,14 @@ body.lx-heute #kpis{display:none}
     if (!t) { document.querySelectorAll('details.lx-more[open]').forEach(d => { if (!d.contains(e.target)) d.open = false; }); return; }
     e.preventDefault(); e.stopPropagation();
     if (t.dataset.lxall) { const ol = t.closest('ol'); ol.classList.toggle('lx-all'); t.textContent = ol.classList.contains('lx-all') ? 'Weniger zeigen' : 'Weitere ' + ol.querySelectorAll(':scope > li.lx-x').length + ' zeigen'; return; }
+    // Kachel = Sprung (Chris 10.12.: „bei den jeweiligen Einträgen aufgeklappt landen“, ersetzt für diese Kacheln die Regel 09.10. „kein Auto-Scroll“)
     const k = t.dataset.lxgo; const fold = k === 'wait' ? document.getElementById('waFold') : k === 'hold' ? document.getElementById('lxHold') : null;
-    if (fold) { fold.open = !fold.open; return; }   /* kein Auto-Scroll (Regel 09.10.): nur auf- und zuklappen */
-    const h = document.querySelector('#v-heute li.lx-h[data-lxh="' + k + '"]'); if (k === 'woche') { const ol = h && h.closest('ol'); if (ol && !ol.classList.contains('lx-all')) { const btn = ol.querySelector('[data-lxall]'); if (btn) btn.click(); } } }, true);
+    let tgt = fold;
+    if (fold) fold.open = true;
+    else { tgt = document.querySelector('#v-heute li.lx-h[data-lxh="' + k + '"]'); if (k === 'woche') { const ol = tgt && tgt.closest('ol'); if (ol && !ol.classList.contains('lx-all')) { const btn = ol.querySelector('[data-lxall]'); if (btn) btn.click(); } } }
+    if (!tgt) return;
+    try { const r = tgt.getBoundingClientRect(); window.scrollTo({ top: Math.max(0, r.top + window.scrollY - 72), behavior: 'smooth' }); } catch (er) { /* ohne Scroll */ }
+    tgt.classList.add('flash'); setTimeout(() => tgt.classList.remove('flash'), 2200); }, true);
   document.addEventListener('toggle', e => { if (e.target && e.target.id === 'lxHold') lsSet('cockpit-hold-open', e.target.open ? '1' : ''); }, true);
   // Status-Empfehlungen klickbar (Chris 09.11.): „(Punkt N)“ springt zum Punkt in „Braucht dich“ und hebt ihn hervor
   function linkStatus() {
