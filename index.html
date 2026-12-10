@@ -1403,7 +1403,7 @@ if (S.cockpit) {
     const m = await S.metaPath(P.register).catch(() => null); st.registerUrl = m ? m.webUrl : null;
   }
   // Veraltete Fenster (App im Dock, alter Tab) holen sich die neue Version selbst
-  const BUILD = '0122a7ca73';
+  const BUILD = '51ab71cf52';
   function buildSince() {   // Zeitpunkt, ab dem dieses Cockpit die aktuelle Version zeigt (Chris 02.11.)
     let o = null; try { o = JSON.parse(localStorage.getItem('cockpit-build-since') || 'null'); } catch (e) { o = null; }
     if (!o || o.build !== BUILD) { o = { build: BUILD, at: new Date().toISOString() }; try { localStorage.setItem('cockpit-build-since', JSON.stringify(o)); } catch (e) { /* ohne Speicher */ } }
@@ -1418,7 +1418,7 @@ if (S.cockpit) {
     } catch (e) { /* offline oder gesperrt: alte Version weiter nutzen */ }
   }
   async function loadAll() {
-    if (st.loading) return; st.loading = true; st.err = {}; st.ftHits = null; st.attHits = null;   // Suchtreffer frisch laden (Lesestatus kann sich in Outlook geändert haben)
+    if (st.loading) return; st.loading = true; st.err = {}; st.dgTry = false; st.ftHits = null; st.attHits = null;   // Suchtreffer frisch laden (Lesestatus kann sich in Outlook geändert haben)
     checkVersion();
     const jobs = { brief: loadBrief, cal: loadCal, mails: loadMails, links: loadLinks, jobs: loadJobs };
     await Promise.all(Object.keys(jobs).map(k => jobs[k]().catch(e => { st.err[k] = e.message; })));
@@ -2004,7 +2004,11 @@ body.lx-heute #kpis{display:none}
     return C.view(model).flatMap(p => p.visible.map(t => Object.assign({ panel: p.name }, t))).filter(t => t.line.status === 'active' && field(t.line, 'owner') !== 'buddy')
       .filter(t => { const d = st.dec[dgKey(t.line.title)]; return !(d && d.status === 'keep' && Date.parse(d.at) > lim); });
   }
-  function dgButton() { const n = dgTasks().length; return n ? '<button class="lx-dg" data-dg="1" title="Alle aktiven Tasks mit Buddys Vorschlag, je ein Klick">Durchgang · ' + n + ' aktive Tasks</button>' : ''; }
+  // Knopf gut sichtbar mit Zahl der Änderungsvorschläge (Chris 10.12.: „wo stehen 11 tasks wo du änderungen vorschlägst?“, Knopf war zu unauffällig)
+  function dgLoad() { if (st.dgTry) return; st.dgTry = true; S.readPath(P.durchgang).then(f => { try { st.dgSug = JSON.parse((f && f.text) || '{}').items || []; st.dgAt = f && f.modified; } catch (e) { st.dgSug = []; } paintHeute(); }).catch(() => { st.dgSug = []; }); }
+  function dgButton() { const ts = dgTasks(); if (!ts.length) return ''; dgLoad(); if (!document.getElementById('dgcss')) { const c = document.createElement('style'); c.id = 'dgcss'; c.textContent = DG_CSS; document.head.appendChild(c); }
+    const nS = ts.filter(t => { const s = (st.dgSug || []).find(x => x && x.task && (x.task === t.line.title || normT(x.task) === normT(t.line.title))); return s && s.do !== 'keep'; }).length;
+    return '<button class="lx-dg" data-dg="1" title="Alle aktiven Tasks mit Buddys Vorschlag, je ein Klick"><b>Durchgang</b>' + (nS ? ': ' + nS + ' Vorschläge von Buddy zum Abschliessen' : '') + ' · ' + ts.length + ' aktive Tasks durchgehen ›</button>'; }
   function dgLabel(s) { return s.do === 'done' ? '✓ Erledigt' : s.do === 'due' ? 'Frist ' + fmtDue(s.due || '') : s.do === 'wait' ? 'Wartet auf ' + (s.wait_on || '…') : s.do === 'hold' ? 'Pausieren' : s.do === 'buddy' ? 'Buddy macht\'s' : 'Passt so'; }
   async function openDurchgang() {
     let sug = [];
@@ -2054,7 +2058,7 @@ body.lx-heute #kpis{display:none}
     if (b.dataset.dgopen) { const i = model.lines.findIndex(l => l && l.title === b.dataset.dgopen && l.status === 'active'); if (i >= 0) { const kid = 'dk' + i; keys.set(kid, C.keyOf(model, i)); if (dl && dl.close) dl.close(); openTask(kid); } return; }
     await dgAct(b.closest('.dgrow'), b.dataset.dga); }, true);
   const DG_CSS = `
-.lx-dg{margin:0 0 10px;padding:8px 14px;border-radius:10px;border:1px solid var(--line,#d9dce1);background:var(--card,#fff);color:var(--ink);font-weight:600;cursor:pointer}
+.lx-dg{display:block;width:100%;margin:0 0 12px;padding:12px 16px;border-radius:12px;border:0;background:var(--acc);color:#fff;font-size:15px;text-align:left;cursor:pointer}.lx-dg:hover{filter:brightness(1.08)}
 #dlgDg{width:min(980px,96vw);max-height:92vh;padding:0;border:0;border-radius:14px}
 #dlgDg .dgwrap{padding:14px 18px}
 #dlgDg .dgtop{display:flex;gap:10px;align-items:baseline;position:sticky;top:0;background:inherit;padding-bottom:8px;border-bottom:1px solid var(--line,#e3e5e8)}
