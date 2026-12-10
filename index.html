@@ -1403,7 +1403,7 @@ if (S.cockpit) {
     const m = await S.metaPath(P.register).catch(() => null); st.registerUrl = m ? m.webUrl : null;
   }
   // Veraltete Fenster (App im Dock, alter Tab) holen sich die neue Version selbst
-  const BUILD = '51ab71cf52';
+  const BUILD = 'b4bfbfeccb';
   function buildSince() {   // Zeitpunkt, ab dem dieses Cockpit die aktuelle Version zeigt (Chris 02.11.)
     let o = null; try { o = JSON.parse(localStorage.getItem('cockpit-build-since') || 'null'); } catch (e) { o = null; }
     if (!o || o.build !== BUILD) { o = { build: BUILD, at: new Date().toISOString() }; try { localStorage.setItem('cockpit-build-since', JSON.stringify(o)); } catch (e) { /* ohne Speicher */ } }
@@ -2058,7 +2058,7 @@ body.lx-heute #kpis{display:none}
     if (b.dataset.dgopen) { const i = model.lines.findIndex(l => l && l.title === b.dataset.dgopen && l.status === 'active'); if (i >= 0) { const kid = 'dk' + i; keys.set(kid, C.keyOf(model, i)); if (dl && dl.close) dl.close(); openTask(kid); } return; }
     await dgAct(b.closest('.dgrow'), b.dataset.dga); }, true);
   const DG_CSS = `
-.lx-dg{display:block;width:100%;margin:0 0 12px;padding:12px 16px;border-radius:12px;border:0;background:var(--acc);color:#fff;font-size:15px;text-align:left;cursor:pointer}.lx-dg:hover{filter:brightness(1.08)}
+.lx-dg{display:block;width:100%;margin:0 0 12px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--holdbg);color:var(--ink2);font-size:14px;text-align:left;cursor:pointer}.lx-dg b{color:var(--ink);font-weight:600}.lx-dg:hover{border-color:var(--ink3)}
 #dlgDg{width:min(980px,96vw);max-height:92vh;padding:0;border:0;border-radius:14px}
 #dlgDg .dgwrap{padding:14px 18px}
 #dlgDg .dgtop{display:flex;gap:10px;align-items:baseline;position:sticky;top:0;background:inherit;padding-bottom:8px;border-bottom:1px solid var(--line,#e3e5e8)}
